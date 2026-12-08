@@ -6,13 +6,15 @@
 #
 # Values marked `sync: false` are asked for when you create the Blueprint in the Render
 # dashboard; nothing secret is stored in this file. `generateValue` creates a random secret.
-# Pick the region closest to your Neon database (add e.g. `region: frankfurt` to both services).
+# Both services run in Singapore, next to the Neon database (AWS ap-southeast-1); if you move
+# the database, change `region` on both to match.
 
 services:
   - type: web
     name: gtf-api
     runtime: docker
     plan: free
+    region: singapore
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
     # The free plan has no pre-deploy step and no separate worker: the script migrates, then
@@ -73,6 +75,7 @@ services:
   - type: keyvalue
     name: gtf-redis
     plan: free
+    region: singapore
     # Reachable only from your Render services.
     ipAllowList: []
     maxmemoryPolicy: allkeys-lru

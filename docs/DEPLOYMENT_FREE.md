@@ -51,7 +51,7 @@ The project folder is already a git repository. `.gitignore` keeps `.env` files,
 ## 2. Database: Neon
 
 1. Create a Neon project.
-   - Pick the region that matches the Render region you will use (step 3). Render's default is **Oregon**, which matches Neon's **AWS US West 2 (Oregon)**.
+   - Pick the region that matches the Render region (step 3). `render.yaml` uses **Singapore**, which matches Neon's **AWS Asia Pacific 1 (Singapore)**, `ap-southeast-1`.
    - For Europe, use Render **Frankfurt** with Neon **AWS Europe Central 1 (Frankfurt)**.
    - Each database query crosses between the two services, so a region mismatch makes every page slower.
 2. Open **Connect** and turn **Connection pooling off**, then copy the connection string. It looks like `postgresql://user:password@ep-xxxx.region.aws.neon.tech/neondb?sslmode=require…`.
@@ -80,7 +80,7 @@ The project folder is already a git repository. `.gitignore` keeps `.env` files,
 
 1. In Render, choose **New → Blueprint**, connect your GitHub repository and select it. Render reads [`render.yaml`](../render.yaml) from the repository root.
    - It creates the web service **gtf-api**, built from `backend/Dockerfile`, and the Key Value instance **gtf-redis**.
-   - For a region other than Oregon, first add `region: frankfurt` (or `ohio`, `virginia`, `singapore`) to **both** entries in `render.yaml` and push. The API and Key Value must share a region, and it should match Neon's.
+   - Both services run in **Singapore**. For another region, change `region:` on **both** entries in `render.yaml` (`oregon`, `ohio`, `virginia`, `frankfurt` or `singapore`) and push before creating the Blueprint. The API and Key Value must share a region, and it should match Neon's.
 2. Render asks for the values marked `sync: false`:
 
    | Variable | Value |

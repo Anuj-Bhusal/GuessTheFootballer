@@ -1,0 +1,8 @@
+# Normalise line endings in the repository; shell scripts and Dockerfiles stay LF on every
+# checkout so containers built on Windows still run them.
+* text=auto
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.png binary
+*.ico binary
+*.gz binary
