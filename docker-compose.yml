@@ -1,0 +1,179 @@
+# Local development stack.  Start with:  docker compose up --build
+# Production uses docker-compose.prod.yml (see docs/DEPLOYMENT.md).
+name: guess-the-footballer
+
+x-backend-environment: &backend-environment
+  ENVIRONMENT: ${ENVIRONMENT:-development}
+  SECRET_KEY: ${SECRET_KEY:-dev-only-insecure-secret-key-change-me-in-production}
+  DAILY_SEED_SECRET: ${DAILY_SEED_SECRET:-}
+  BACKEND_URL: ${BACKEND_URL:-http://localhost:8000}
+  FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://gtf:gtf_dev_password@postgres:5432/gtf}
+  TEST_DATABASE_URL: ${TEST_DATABASE_URL:-postgresql+asyncpg://gtf:gtf_dev_password@postgres:5432/gtf_test}
+  REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+  TEST_REDIS_URL: ${TEST_REDIS_URL:-redis://redis:6379/15}
+  SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-30}
+  COOKIE_SECURE: ${COOKIE_SECURE:-}
+  COOKIE_DOMAIN: ${COOKIE_DOMAIN:-}
+  REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-false}
+  GUEST_SESSION_TTL_DAYS: ${GUEST_SESSION_TTL_DAYS:-30}
+  GUEST_CREATION_HOURLY_CAP: ${GUEST_CREATION_HOURLY_CAP:-600}
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+  EMAIL_PROVIDER: ${EMAIL_PROVIDER:-smtp}
+  EMAIL_API_KEY: ${EMAIL_API_KEY:-}
+  SMTP_HOST: ${SMTP_HOST:-mailpit}
+  SMTP_PORT: ${SMTP_PORT:-1025}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_USE_TLS: ${SMTP_USE_TLS:-false}
+  SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
+  EMAIL_FROM: ${EMAIL_FROM:-Guess the Footballer <no-reply@localhost>}
+  CONTACT_INBOX_EMAIL: ${CONTACT_INBOX_EMAIL:-}
+  WIKIMEDIA_USER_AGENT: "${WIKIMEDIA_USER_AGENT:-GuessTheFootballerIngestion/0.1 (contact: set-WIKIMEDIA_USER_AGENT)}"
+  WIKIDATA_API_URL: ${WIKIDATA_API_URL:-https://www.wikidata.org/w/api.php}
+  WIKIDATA_SPARQL_URL: ${WIKIDATA_SPARQL_URL:-https://query.wikidata.org/sparql}
+  WIKIDATA_DISCOVERY_SPARQL_URL: ${WIKIDATA_DISCOVERY_SPARQL_URL-https://qlever.dev/api/wikidata}
+  WIKIPEDIA_API_URL: ${WIKIPEDIA_API_URL:-https://en.wikipedia.org/w/api.php}
+  INGESTION_REQUEST_DELAY_SECONDS: ${INGESTION_REQUEST_DELAY_SECONDS:-1.0}
+  GAME_CONFIG_JSON: ${GAME_CONFIG_JSON:-}
+  # Bind mounts from Windows/macOS hosts do not deliver file events; poll instead.
+  WATCHFILES_FORCE_POLLING: "true"
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-gtf}
+      POSTGRES_USER: ${POSTGRES_USER:-gtf}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gtf_dev_password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/sql/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-55432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1000"]
+    volumes:
+      - redis_data:/data
+    ports:
+      - "127.0.0.1:${REDIS_HOST_PORT:-56379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  mailpit:
+    # Local SMTP catcher: every e-mail the app sends in development shows up at http://localhost:8025
+    image: axllent/mailpit:latest
+    ports:
+      - "127.0.0.1:${MAILPIT_HOST_PORT:-8025}:8025"
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      target: dev
+    environment: *backend-environment
+    command: >
+      sh -c "alembic upgrade head &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir app --no-access-log"
+    volumes:
+      - ./backend:/app
+      - ./database:/database
+    ports:
+      - "${BACKEND_HOST_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health/ready', timeout=4).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: ./backend
+      target: dev
+    environment: *backend-environment
+    command: watchfiles --filter python "python -m app.workers.main" app
+    volumes:
+      - ./backend:/app
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      target: dev
+      args:
+        BACKEND_INTERNAL_URL: ${BACKEND_INTERNAL_URL:-http://backend:8000}
+    environment:
+      BACKEND_INTERNAL_URL: ${BACKEND_INTERNAL_URL:-http://backend:8000}
+      NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-ws://localhost:8000/ws}
+      NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+      NEXT_PUBLIC_ALLOW_INDEXING: ${NEXT_PUBLIC_ALLOW_INDEXING:-}
+      NEXT_PUBLIC_SITE_OPERATOR: ${NEXT_PUBLIC_SITE_OPERATOR:-}
+      NEXT_PUBLIC_CONTACT_EMAIL: ${NEXT_PUBLIC_CONTACT_EMAIL:-}
+      NEXT_PUBLIC_TWITTER_HANDLE: ${NEXT_PUBLIC_TWITTER_HANDLE:-}
+      NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION: ${NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION:-}
+      NEXT_PUBLIC_BING_SITE_VERIFICATION: ${NEXT_PUBLIC_BING_SITE_VERIFICATION:-}
+      NEXT_PUBLIC_GA_MEASUREMENT_ID: ${NEXT_PUBLIC_GA_MEASUREMENT_ID:-}
+      NEXT_PUBLIC_GTM_ID: ${NEXT_PUBLIC_GTM_ID:-}
+      # Set NEXT_WATCH_POLL_MS (e.g. 1000) when hot reload misses changes on Docker Desktop.
+      NEXT_WATCH_POLL_MS: ${NEXT_WATCH_POLL_MS:-}
+      NEXT_TELEMETRY_DISABLED: "1"
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+      - frontend_next:/app/.next
+    ports:
+      - "${FRONTEND_HOST_PORT:-3000}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # One-off football data import.  Example:
+  #   docker compose --profile ingestion run --rm ingestion python -m ingestion.run_import wikidata --limit 1000
+  ingestion:
+    profiles: ["ingestion"]
+    build:
+      context: ./backend
+      target: dev
+    environment: *backend-environment
+    command: python -m ingestion.run_import --help
+    volumes:
+      - ./backend:/app
+      - ./database:/database
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  redis_data:
+  frontend_node_modules:
+  frontend_next:

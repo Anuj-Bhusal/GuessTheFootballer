@@ -1,0 +1,78 @@
+# Render Blueprint for the free hosting setup (see docs/DEPLOYMENT_FREE.md):
+#   website  → Vercel (Hobby)           frontend/
+#   API      → Render free web service   this file
+#   Redis    → Render free Key Value     this file
+#   Postgres → Neon free plan            DATABASE_URL below
+#
+# Values marked `sync: false` are asked for when you create the Blueprint in the Render
+# dashboard; nothing secret is stored in this file. `generateValue` creates a random secret.
+# Pick the region closest to your Neon database (add e.g. `region: frankfurt` to both services).
+
+services:
+  - type: web
+    name: gtf-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    # The free plan has no pre-deploy step and no separate worker: the script migrates, then
+    # runs the API with the background jobs inside it (RUN_WORKER_IN_API). One process fits in 512 MB.
+    dockerCommand: sh scripts/start-single.sh
+    # /health does not touch the database, so health checks never keep Neon awake.
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DAILY_SEED_SECRET
+        generateValue: true
+      # Shared with Vercel: copy the generated value into the Vercel project's API_PROXY_SECRET.
+      - key: API_PROXY_SECRET
+        generateValue: true
+      # Neon: the *direct* (not "pooled") connection string, pasted as Neon shows it.
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: gtf-redis
+          property: connectionString
+      # Your Vercel address, e.g. https://guess-the-footballer.vercel.app (no trailing slash).
+      - key: FRONTEND_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: RUN_WORKER_IN_API
+        value: "true"
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: DB_POOL_SIZE
+        value: "5"
+      - key: DB_MAX_OVERFLOW
+        value: "5"
+      # Optional: Google sign-in (Google Cloud Console → OAuth client, type "Web application").
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      # E-mail over HTTPS (the free plan blocks SMTP ports): brevo or resend.
+      - key: EMAIL_PROVIDER
+        value: brevo
+      - key: EMAIL_API_KEY
+        sync: false
+      # e.g. "Guess the Footballer <you@example.com>", a sender verified with the provider.
+      - key: EMAIL_FROM
+        sync: false
+      - key: WIKIMEDIA_USER_AGENT
+        sync: false
+
+  - type: keyvalue
+    name: gtf-redis
+    plan: free
+    # Reachable only from your Render services.
+    ipAllowList: []
+    maxmemoryPolicy: allkeys-lru

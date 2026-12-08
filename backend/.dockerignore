@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+.env
+.env.*
+htmlcov/
+.coverage
+ingestion/staging/data/
+ingestion/staging/cache/

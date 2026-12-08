@@ -1,0 +1,52 @@
+# Environment / secrets
+.env
+.env.*
+!.env.example
+!.env.production.example
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+playwright-report/
+test-results/
+
+# Football data snapshots (make snapshot-export) hold the whole football database, which must
+# stay private: never push them, even to a private repository. make cloud-import loads them.
+database/seeds/*.jsonl.gz
+
+# Ingestion working data (large raw downloads stay out of git)
+backend/ingestion/staging/data/
+backend/ingestion/staging/cache/
+*.json.gz.part
+latest-all.json*
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Logs
+*.log
+
+# Database dumps (make db-backup / prod-backup)
+backups/

@@ -1,0 +1,44 @@
+# Caddy: automatic HTTPS (Let's Encrypt / ZeroSSL), HTTP→HTTPS, HTTP/3, compression and
+# routing for Guess the Footballer.
+#
+# Environment (set by docker-compose.prod.yml):
+#   SITE_DOMAIN           canonical host, e.g. www.example.com
+#   CADDY_SITE_ADDRESSES  SITE_DOMAIN plus any hosts that should redirect to it, e.g.
+#                         "www.example.com, example.com"
+#
+# Privacy: no `log` directive, so Caddy writes no access logs and no client IP addresses
+# are stored. Errors still go to the container's stderr.
+{
+	# Uncomment if a CDN or load balancer sits in front of Caddy, so the real client IP
+	# (used for rate limiting) is taken from X-Forwarded-For only when it comes from there:
+	# servers {
+	# 	trusted_proxies static 203.0.113.0/24
+	# }
+}
+
+{$CADDY_SITE_ADDRESSES} {
+	# One canonical host: every other configured hostname redirects to it, path included.
+	@alias not host {$SITE_DOMAIN}
+	redir @alias https://{$SITE_DOMAIN}{uri} permanent
+
+	encode zstd gzip
+
+	header {
+		# One year of HTTPS-only. Add "includeSubDomains; preload" only once every
+		# subdomain of your domain is HTTPS-only too.
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# API and realtime traffic go straight to FastAPI (WebSocket upgrades are automatic).
+	# Only these paths reach the backend: its /health probes and anything else stay internal.
+	@backend path /api/* /ws
+	handle @backend {
+		reverse_proxy backend:8000
+	}
+
+	# Everything else (pages, assets, robots.txt, sitemap.xml) is the Next.js server.
+	handle {
+		reverse_proxy frontend:3000
+	}
+}
