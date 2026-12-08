@@ -43,7 +43,7 @@ Internet ──► :80/:443 Caddy ──┬─► frontend:3000  (pages, assets,
    ```
    or import from Wikidata:
    ```bash
-   make prod-ingest ARGS="wikidata --limit 1000 --with-wikipedia"
+   make prod-ingest ARGS="wikidata --min-sitelinks 30 --limit 10000 --with-wikipedia"
    ```
    The daily challenge becomes available once eligible players exist; the worker pre-generates days automatically.
 5. Verify. See the checklist below.

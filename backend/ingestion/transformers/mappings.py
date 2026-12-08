@@ -14,6 +14,10 @@ from app.services.football.text import normalize_name
 POSITION_RULES: list[tuple[str, str]] = [
     ("goalkeeper", "GK"), ("goalie", "GK"),
     ("sweeper", "SW"), ("libero", "SW"),
+    # Wikidata's one-word "centerhalf" item is the historical centre half-back (German "Mittelläufer"),
+    # a midfield role; it is also what some modern midfielders are tagged with. ("Goaltender" is the
+    # ice hockey item and is deliberately left unmapped.)
+    ("centerhalf", "MF"), ("centrehalf", "MF"),
     ("centre back", "CB"), ("center back", "CB"), ("central defender", "CB"), ("centre half", "CB"),
     ("center half", "CB"), ("stopper", "CB"),
     ("left back", "LB"), ("right back", "RB"), ("wing back", "WB"), ("wingback", "WB"),
@@ -69,8 +73,51 @@ _TEAM_LEVEL = [
     (re.compile(r"\bnational (?:association )?football b team\b|\b b team\b", re.I), "b"),
 ]
 _WOMEN = re.compile(r"\bwomen|\bladies\b|femenin|feminin|f[eé]minine|frauen|\bdamen\b|\bvrouwen", re.I)
-_SKIP_TEAM = re.compile(r"futsal|beach soccer|beach football|indoor|esports|e-sports|rugby|basketball|handball",
-                        re.I)
+_SKIP_TEAM = re.compile(
+    # "esports" but not the Catalan "d'Esports" ("of sports"), as in Centre d'Esports Sabadell.
+    r"futsal|beach soccer|beach football|indoor|(?<![dD]['\u2019])\be-?sports\b|rugby|basketball|handball|"
+    r"american football|canadian football|gridiron|college football|arena football|ice hockey|baseball|"
+    r"volleyball|water polo|australian rules|gaelic football|hurling|lacrosse|softball|netball|bandy",
+    re.I)
+# Sports (P641) that are association football; a team tagged with one of these is never skipped.
+FOOTBALL_SPORTS = frozenset({
+    "Q2736",      # association football
+    "Q31930761",  # men's association football
+    "Q606060",    # women's association football
+    "Q1711289",   # youth association football
+})
+# Sports that, on their own, mean a team is not a football team (American football teams were being
+# stored as clubs because only the team's label was checked).
+OTHER_SPORTS = frozenset({
+    "Q41323",   # American football
+    "Q248534",  # Canadian football
+    "Q50776",   # Australian rules football
+    "Q41466",   # ice hockey
+    "Q5372",    # basketball
+    "Q8418",    # handball
+    "Q1734",    # volleyball
+    "Q4543",    # beach volleyball
+    "Q5369",    # baseball
+    "Q5375",    # cricket
+    "Q5378",    # rugby
+    "Q5849",    # rugby union
+    "Q10962",   # rugby league
+    "Q171401",  # futsal
+    "Q210778",  # beach soccer
+    "Q7707",    # water polo
+    "Q1455",    # field hockey
+    "Q183018",  # bandy
+    "Q847",     # tennis
+    "Q542",     # athletics
+})
+# A label that names an association football club ("FC", "Football Club", "Calcio", ...).
+_FOOTBALL_CLUB_NAME = re.compile(
+    r"(?:^|[\s(])(?:a\.?f\.?c|c\.?f\.?c|f\.?c|c\.?f|s\.?c)\.?(?=$|[\s),])|football club|soccer|f[uú]tbol|calcio|"
+    r"fu(?:ß|ss)ball|voetbal|fotbal|futebol",
+    re.I)
+_FOOTBALL_CLASS = re.compile(r"association football|soccer|football club", re.I)
+# Other formats of football: a label naming one of these is never overridden by a football tag.
+_FOOTBALL_VARIANT = re.compile(r"futsal|beach soccer|beach football|indoor", re.I)
 _YOUTH = re.compile(r"\b(?:under|u)[- ]?\d{2}\b|\byouth\b|\bacademy\b|\bjuvenil|\bprimavera\b|\bjunior\b", re.I)
 
 
@@ -134,6 +181,28 @@ def is_women_label(label: str | None) -> bool:
 
 def is_skipped_team(label: str | None) -> bool:
     return bool(label and _SKIP_TEAM.search(label))
+
+
+def is_other_sport_team(label: str | None, class_labels: list[str], sport_ids: list[str] | set[str]) -> bool:
+    """True when a team a player is linked to (P54) is not an association football team.
+
+    Wikidata footballers include actors, writers and athletes from other sports whose P54
+    lists American football or ice hockey teams; those must not become football clubs.
+    Evidence, strongest first: the team's own label, its sport (P641), its classes (P31).
+    A team that might be a football club is kept: dropping a real club would remove a fact.
+    """
+    sports = set(sport_ids)
+    football_class = any(_FOOTBALL_CLASS.search(c) and not _SKIP_TEAM.search(c) for c in class_labels)
+    football_tagged = bool(sports & FOOTBALL_SPORTS) or football_class
+    if is_skipped_team(label):
+        # "Rugby Town F.C." is a football club; a futsal or beach soccer team never is.
+        return not football_tagged or bool(_FOOTBALL_VARIANT.search(label or ""))
+    if football_tagged:
+        return False
+    if sports & OTHER_SPORTS:
+        # Trust a football name over a sport tag (multi-sport clubs are often tagged with one sport only).
+        return not (label and _FOOTBALL_CLUB_NAME.search(label))
+    return any(_SKIP_TEAM.search(c) for c in class_labels)
 
 
 def is_youth_label(label: str | None) -> bool:

@@ -136,7 +136,7 @@ class FootballWorld:
         for country in nationalities:
             self.db.add(PlayerNationality(player_id=player.id, country_id=self.countries[country].id,
                                           nationality_type="citizenship", source_id=source))
-        for index, code in enumerate(positions or ["CF"]):
+        for index, code in enumerate(["CF"] if positions is None else positions):
             self.db.add(PlayerPosition(player_id=player.id, position_id=await self.position_id(code),
                                        is_primary=index == 0, source_id=source))
         for club, start, end in spells:

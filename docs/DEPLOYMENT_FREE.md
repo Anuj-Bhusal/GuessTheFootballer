@@ -74,7 +74,7 @@ The project folder is already a git repository. `.gitignore` keeps `.env` files,
    Remove-Item Env:DATABASE_URL    # important: otherwise the local stack would use Neon too
    ```
    - The snapshot holds the whole football database. Never commit it or share it. `.gitignore` already excludes it.
-   - The current data (about 1,150 players) takes roughly 60 MB, well inside Neon's free storage.
+   - The current data (about 6,400 players) takes roughly 145 MB, inside Neon's free storage.
 
 ## 3. API: Render
 
@@ -195,6 +195,7 @@ Then in a browser:
 | **Render: 512 MB memory, one instance** | Fine for this API and data set. That is why `WEB_CONCURRENCY=1` |
 | **Render free Key Value keeps nothing on restart** (in-memory, small, one per workspace) | It only holds short-lived state: rate limits, WebSocket tickets, the matchmaking queue. Sessions, accounts and games live in Postgres. After a restart, players waiting in quick match simply queue again |
 | **Neon free: 1 GB storage and 100 compute-hours per project per month**; the database sleeps after 5 minutes idle | Health checks never touch the database. The background jobs run only after real visits (`activity:site`) or live games (`activity:multiplayer`), so Neon can sleep when nobody plays. Waking takes well under a second |
+| **GitHub Actions:** free for public repositories; private ones get 2,000 minutes a month | The monthly football data update takes roughly 15–60 minutes and keeps Neon awake only while it runs |
 | **Vercel Hobby is for non-commercial use only** | Ads, sponsorship or paid features require Vercel Pro. That costs money, so decide before you monetise |
 | **E-mail:** Brevo 300 a day, Resend 100 a day | Plenty for verification and password resets |
 
@@ -206,7 +207,21 @@ Then in a browser:
 ## Updating
 
 - **Code:** push to `main`. Vercel and Render deploy automatically, and migrations run when the API starts. If a migration fails, PostgreSQL rolls it back and the deploy is marked as failed in Render.
-- **Football data:** refresh your local data, then run `make snapshot-export` and `make cloud-import CLOUD_DATABASE_URL='…'`. Restart the Render service (**Manual Deploy → Restart service**) so the API reloads the players.
+- **Football data, automatically:** the GitHub Actions workflow *Update football data* (`.github/workflows/discover-players.yml`) runs on the 2nd of every month and can be started by hand (**Actions → Update football data → Run workflow**). It:
+  1. imports footballers who have newly reached the bar (30 Wikipedia language editions by default; you can change it when you start a run);
+  2. re-checks every known footballer and re-imports those whose Wikidata entry changed (transfers, retirements, new caps);
+  3. asks Render to redeploy the API, so it loads the new players.
+
+  Add these in GitHub under **Settings → Secrets and variables → Actions → New repository secret**:
+
+  | Secret | Value |
+  |---|---|
+  | `NEON_DATABASE_URL` | Required. Neon's **direct** connection string (not the `-pooler` one) |
+  | `WIKIMEDIA_USER_AGENT` | Required. `GuessTheFootballer/1.0 (https://<your site>; <your contact e-mail>)`. Wikimedia asks automated clients to identify themselves |
+  | `RENDER_DEPLOY_HOOK_URL` | Optional. Render → `gtf-api` → **Settings → Deploy Hook**. Without it, restart the service yourself after a run |
+
+  Without the two required secrets the workflow does nothing and says so in the run summary. The run summary shows only counts, never footballer names.
+- **Football data, by hand:** refresh your local data, then run `make snapshot-export` and `make cloud-import CLOUD_DATABASE_URL='…'`. Restart the Render service (**Manual Deploy → Restart service**) so the API reloads the players.
 - **Secrets:**
   - To rotate `API_PROXY_SECRET`, generate a new value on Render, put the same value in Vercel, then redeploy both.
   - `SECRET_KEY` signs nothing long-lived: sessions are stored server-side.

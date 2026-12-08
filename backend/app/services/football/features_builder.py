@@ -69,8 +69,31 @@ class _PlayerData:
 @dataclass
 class FeatureStats:
     players: int = 0
-    eligible: int = 0
+    eligible: int = 0  # guessable: searchable and accepted as a guess
+    answerable: int = 0  # may be chosen as a daily answer (still subject to the difficulty bands)
     tiers: dict[str, int] = field(default_factory=dict)
+    rank_bands: bool = False  # True when the bands used popularity ranks rather than percentiles
+
+
+def is_guessable(*, merged: bool, nationalities: list, clubs: int, career_start: int | None,
+                 birth_year: int | None, has_position: bool, any_national_team: bool) -> bool:
+    """Whether a player can be searched for and guessed.
+
+    Requires evidence of a real football career, not just an occupation statement: at
+    least one (non-youth) football club, plus a position, a national team or a second club.
+    A missing position no longer hides an otherwise well-documented footballer; position
+    feedback for such a player is "unknown", never "no".
+    """
+    return (not merged and bool(nationalities) and clubs >= 1
+            and (career_start is not None or birth_year is not None)
+            and (has_position or any_national_team or clubs >= 2))
+
+
+def is_answerable(*, guessable: bool, clubs: int, has_position: bool, senior_national_team: bool) -> bool:
+    """Whether a player may be a daily answer: guessable, a known position, and a substantial
+    career (two clubs or a senior national team), so the hidden player is a real footballer
+    whose clues are informative."""
+    return guessable and has_position and (clubs >= 2 or senior_national_team)
 
 
 def _spell_years(spell: _Spell, active: bool, current_year: int) -> float:
@@ -164,6 +187,7 @@ async def rebuild_features(db: AsyncSession, *, config: GameConfig | None = None
 
     rows: list[dict] = []
     eligibility: dict[uuid.UUID, tuple[bool, float]] = {}
+    daily_pool: set[uuid.UUID] = set()
     for p in players.values():
         nationalities = p.sporting or p.citizenship
         continents = list(dict.fromkeys(c for c in (country_info.get(n, (None, None))[0] for n in nationalities) if c))
@@ -218,9 +242,14 @@ async def rebuild_features(db: AsyncSession, *, config: GameConfig | None = None
             + 0.05 * (p.status is not None)
             + 0.05 * bool(p.trophies)
         )
-        eligible = (not p.merged and bool(nationalities) and bool(p.positions) and bool(club_years)
-                    and (career_start is not None or p.birth_year is not None))
-        eligibility[p.id] = (eligible, round(min(completeness, 1.0), 3))
+        guessable = is_guessable(merged=p.merged, nationalities=nationalities, clubs=len(club_years),
+                                 career_start=career_start, birth_year=p.birth_year,
+                                 has_position=bool(p.positions), any_national_team=p.any_national_team)
+        answerable = is_answerable(guessable=guessable, clubs=len(club_years), has_position=bool(p.positions),
+                                   senior_national_team=bool(p.senior_teams))
+        eligibility[p.id] = (guessable, round(min(completeness, 1.0), 3))
+        if answerable:
+            daily_pool.add(p.id)
         rows.append({
             "player_id": p.id,
             "nationality_ids": nationalities,
@@ -243,9 +272,13 @@ async def rebuild_features(db: AsyncSession, *, config: GameConfig | None = None
             "extra": {"citizenship_ids": [str(c) for c in p.citizenship]},
         })
 
-    # Popularity percentile within the eligible pool, then difficulty bands.
+    # Popularity percentile within the guessable pool (a similarity tie-breaker), then difficulty
+    # bands over the daily-answer pool: popularity rank for a large pool, percentile for a small one.
     eligible_pop = sorted(players[r["player_id"]].popularity for r in rows if eligibility[r["player_id"]][0])
-    stats = FeatureStats(players=len(rows), eligible=len(eligible_pop), tiers=dict.fromkeys(DIFFICULTIES, 0))
+    daily_pop = sorted(players[pid].popularity for pid in daily_pool)
+    use_ranks = len(daily_pop) >= config.daily.rank_bands_min_pool
+    stats = FeatureStats(players=len(rows), eligible=len(eligible_pop), answerable=len(daily_pop),
+                         tiers=dict.fromkeys(DIFFICULTIES, 0), rank_bands=use_ranks)
     for row in rows:
         pid = row["player_id"]
         eligible, completeness = eligibility[pid]
@@ -254,10 +287,21 @@ async def rebuild_features(db: AsyncSession, *, config: GameConfig | None = None
         pop = players[pid].popularity
         percentile = bisect.bisect_left(eligible_pop, pop) / max(len(eligible_pop) - 1, 1)
         row["popularity_percentile"] = round(min(percentile, 1.0), 4)
+        if pid not in daily_pool:
+            continue
+        # Rank 1 = most popular; ties share the better rank.
+        rank = len(daily_pop) - bisect.bisect_right(daily_pop, pop) + 1
+        daily_percentile = min(bisect.bisect_left(daily_pop, pop) / max(len(daily_pop) - 1, 1), 1.0)
+        row["extra"]["popularity_rank"] = rank
         end_for_band = row["career_end_year"] or row["career_start_year"]
         for difficulty in DIFFICULTIES:
             band = config.daily.bands[difficulty]
-            if not band.min_popularity_percentile <= row["popularity_percentile"] <= band.max_popularity_percentile:
+            if use_ranks and (band.min_popularity_rank or band.max_popularity_rank):
+                if band.min_popularity_rank and rank < band.min_popularity_rank:
+                    continue
+                if band.max_popularity_rank and rank > band.max_popularity_rank:
+                    continue
+            elif not band.min_popularity_percentile <= daily_percentile <= band.max_popularity_percentile:
                 continue
             if completeness < band.min_profile_completeness:
                 continue

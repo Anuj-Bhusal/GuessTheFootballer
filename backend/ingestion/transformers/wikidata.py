@@ -313,9 +313,10 @@ class WikidataTransformer:
             if not entity or not name:
                 self.result.warn(qid, "missing_team_entity", "team referenced by a player was not retrieved")
                 continue
-            if mp.is_skipped_team(name):
-                continue
             class_labels = self.class_labels(entity)
+            if mp.is_other_sport_team(name, class_labels, wd.item_values(entity, "P641")):
+                self.result.warn(qid, "non_football_team", f"team {name!r} is not an association football team")
+                continue
             women = mp.is_women_label(name) or any(mp.is_women_label(c) for c in class_labels)
             country_qid = next(iter(wd.item_values(entity, "P17", best=True)), None) or next(
                 iter(wd.item_values(entity, "P1532", best=True)), None)

@@ -14,7 +14,7 @@ What remains is the owner's own configuration (accounts, secrets, legal review) 
 |---|---|---|
 | 1. Project foundation | ✅ Done | Monorepo, Docker Compose dev stack, settings, structured logging, health checks |
 | 2. Database architecture | ✅ Done | `football` + `game` schemas, migrations `0001`–`0005`, constraints and indexes (`DATABASE.md`) |
-| 3. Football data ingestion | ✅ Done | Wikidata/Wikipedia pipeline with staging, provenance, resume, dedup and reports; 1,150 players imported in dev; unit + DB tests |
+| 3. Football data ingestion | ✅ Done | Wikidata/Wikipedia pipeline with staging, provenance, resume, dedup and reports; threshold discovery (every footballer with ≥ 30 sitelinks): 6,392 players in dev and on Neon; monthly update workflow; unit + DB tests |
 | 4. Frontend foundation and design system | ✅ Done | Next.js 16 App Router, Tailwind v4 tokens, Radix-based UI kit, dark "floodlit pitch" theme |
 | 5. Authentication and profiles | ✅ Done | Sessions, CSRF, Argon2id, verification/reset e-mails, profiles, settings |
 | 6. Daily Contexto | ✅ Done | Three difficulties, similarity ranking, temperature, difficulty-dependent hints, streaks, history |
@@ -47,7 +47,7 @@ What remains is the owner's own configuration (accounts, secrets, legal review) 
 
 | Suite | Result |
 |---|---|
-| Backend `pytest` (unit + API/integration against PostgreSQL and Redis) | **154 passed** (117 before this change + 37 for guests, Google sign-in and free hosting) |
+| Backend `pytest` (unit + API/integration against PostgreSQL and Redis) | **167 passed** (154 before the football coverage change + 13 for discovery, team filtering, eligibility, rank bands and `--new-only`) |
 | Backend `ruff check app ingestion tests migrations scripts`, `alembic check` | Clean; models and migrations in sync |
 | Frontend `vitest` (API client, realtime store, validation, components, SEO, proxy) | **36 passed** |
 | Frontend `tsc --noEmit`, `eslint` | Clean |
@@ -78,7 +78,18 @@ docker-compose.prod.yml   production stack
 Makefile, .env.example, .env.production.example, README.md
 ```
 
-### Recent changes (guests, Google sign-in, free hosting)
+### Recent changes (football coverage)
+
+Well-known players such as Franco Armani and Gerónimo Rulli were missing. The causes and fixes:
+- **Fixed quotas.** Discovery took a fixed 1,000–1,150 players split between profiles, while about 6,200 footballers have 30 or more Wikipedia editions. It now takes everyone above a sitelinks bar (`--min-sitelinks 30`), plus women and players from under-represented continents a little below it.
+- **Non-footballers took places.** Actors, writers and politicians with a "footballer" occupation (Connery, Camus, Milei, Infantino…) were imported. Discovery now requires a team membership, and eligibility requires a real football career.
+- **Other sports' teams became clubs.** American football, Canadian football, ice hockey and cricket teams are now recognised from their label, sport and class and skipped; leftover ones were pruned. CE Sabadell ("Centre d'Esports…") is no longer mistaken for an esports team.
+- **Positions.** "centerhalf" (Pedri) maps to midfielder. A player with no recorded position (Mkhitaryan) is now guessable, with "unknown" position feedback, but is not a daily answer.
+- **Difficulty.** Bands use popularity rank once the pool is large (Easy ≤ 200, Normal ≤ 800, Hard 200–3,000), so Easy stays famous as the database grows; legends who retired before 1995 can be Normal answers.
+- **Keeping up.** `wikidata --new-only` imports only newcomers; the *Update football data* GitHub Actions workflow runs it monthly against Neon, refreshes changed players and redeploys Render. It needs repository secrets (`DEPLOYMENT_FREE.md`).
+- **Result:** 6,392 players (6,210 guessable); all 26 of Argentina's 2022 World Cup squad are guessable and in a daily pool. Neon was updated in one transaction without touching game data.
+
+### Earlier changes (guests, Google sign-in, free hosting)
 
 - **Guest play:**
   - `POST /auth/guest`, called automatically by the app for visitors without a session.
@@ -131,6 +142,7 @@ These need your accounts or decisions. Nothing here is invented or committed.
 - A **Vercel** account: Root Directory `frontend`; set `BACKEND_INTERNAL_URL`, `API_PROXY_SECRET` (copied from Render) and `NEXT_PUBLIC_WS_URL`.
 - Optional: a **Google Cloud** OAuth client (redirect URI `https://<site>/api/v1/auth/google/callback`). Its id and secret go on Render. Publish the Google app so that everyone, not only test users, can sign in.
 - Optional, recommended: a **Brevo** API key and a verified sender (`EMAIL_API_KEY`, `EMAIL_FROM` on Render), for password resets.
+- For the monthly football data update: GitHub repository secrets `NEON_DATABASE_URL` and `WIKIMEDIA_USER_AGENT`, and optionally `RENDER_DEPLOY_HOOK_URL` (`DEPLOYMENT_FREE.md`, *Updating*). Until they are set, the workflow skips itself.
 
 **Docker server route**, and settings both routes share:
 
@@ -171,5 +183,5 @@ These need your accounts or decisions. Nothing here is invented or committed.
 3. CI pipeline: ruff, pytest (with Postgres/Redis services), vitest, tsc, eslint, a production build and `seo-check.mjs`.
 4. Playwright end-to-end tests for sign-in, a daily round and a two-player private game.
 5. A small admin area: contact inbox, merge-candidate review, ingestion job status.
-6. Grow the football database (incremental imports, more leagues), then re-check the difficulty bands in the data-quality report.
+6. Add the repository secrets for the monthly *Update football data* workflow, then re-check the difficulty bands in the data-quality report after a few months of play.
 7. After launch: Search Console monitoring and content refreshes based on real queries (`SEO_STRATEGY.md` §10).

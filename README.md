@@ -98,7 +98,7 @@ Without `make` (e.g. on Windows), run `docker compose exec -T backend pytest -q`
 ```bash
 cp .env.production.example .env.production   # set SITE_DOMAIN, SECRET_KEY, POSTGRES_PASSWORD, SMTP…
 make prod-up                                 # Caddy obtains HTTPS certificates automatically
-make prod-ingest ARGS="wikidata --limit 1000 --with-wikipedia"
+make prod-ingest ARGS="wikidata --min-sitelinks 30 --limit 10000 --with-wikipedia"
 ```
 
 Backups, updates, monitoring and scaling are covered in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).

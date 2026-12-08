@@ -34,6 +34,7 @@ docker compose up -d --build    # or: make up
 
 ```bash
 make ingest ARGS="--limit 300"        # quick: ~300 well-known players
+make ingest ARGS="--min-sitelinks 30 --limit 10000 --with-wikipedia"   # full: ~6,400 players, about an hour
 # or: docker compose exec backend python -m ingestion.run_import wikidata --limit 300
 ```
 

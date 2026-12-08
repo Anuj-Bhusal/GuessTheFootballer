@@ -75,7 +75,7 @@ seo-check: ## SEO acceptance checks against a running production build: make seo
 	cd frontend && node scripts/seo-check.mjs $(BASE) $(or $(SITE),$(BASE))
 
 ## Football data (development)
-ingest: ## Import players from Wikidata: make ingest ARGS="--limit 1000 --with-wikipedia"
+ingest: ## Import players from Wikidata: make ingest ARGS="--min-sitelinks 30 --limit 10000 --with-wikipedia"
 	$(COMPOSE) exec backend python -m ingestion.run_import wikidata $(ARGS)
 
 ingest-incremental: ## Refresh players whose Wikidata entries changed

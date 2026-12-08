@@ -185,10 +185,14 @@ async def _auto_pick(db: AsyncSession, exclude: set[uuid.UUID]) -> uuid.UUID:
         ids = [r.player_id for r in rows if r.player_id not in exclude]
         if ids:
             return secrets.choice(ids)
-    rows = await db.execute(text("SELECT id FROM football.players WHERE is_game_eligible"))
-    ids = [r.id for r in rows if r.id not in exclude]
-    if ids:
-        return secrets.choice(ids)
+    # Small databases: any guessable player, preferring those whose position is known.
+    rows = (await db.execute(text(
+        "SELECT p.id, cardinality(f.position_codes) > 0 AS positioned FROM football.players p "
+        "JOIN football.player_features f ON f.player_id = p.id WHERE p.is_game_eligible"))).all()
+    for positioned_only in (True, False):
+        ids = [r.id for r in rows if r.id not in exclude and (r.positioned or not positioned_only)]
+        if ids:
+            return secrets.choice(ids)
     raise Conflict("No footballers are available. Import football data first.", code="no_footballers")
 
 

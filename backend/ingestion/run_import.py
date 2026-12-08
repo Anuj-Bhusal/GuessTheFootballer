@@ -2,7 +2,9 @@
 
 Examples (inside the backend container, or via the `ingestion` compose profile)::
 
-    python -m ingestion.run_import wikidata --limit 1000 --with-wikipedia
+    python -m ingestion.run_import wikidata --min-sitelinks 30 --limit 10000   # everyone above the bar
+    python -m ingestion.run_import wikidata --min-sitelinks 30 --limit 10000 --new-only   # newcomers only
+    python -m ingestion.run_import wikidata --limit 1000 --with-wikipedia      # quota discovery (dev)
     python -m ingestion.run_import wikidata --incremental          # refresh changed players only
     python -m ingestion.run_import wikidata --resume <job-id>       # continue a failed job
     python -m ingestion.run_import wikidata --qids Q615,Q11571      # specific players
@@ -72,7 +74,7 @@ async def _from_staging(source_code: str, job_type: str, params: dict, loader) -
             raise
 
 
-async def main(argv: list[str]) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="run_import", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--report-dir", default=str(DEFAULT_REPORT_DIR))
@@ -80,7 +82,12 @@ async def main(argv: list[str]) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     wiki = sub.add_parser("wikidata", help="import players through the Wikidata API")
-    wiki.add_argument("--limit", type=int, default=1000, help="target number of players to discover")
+    wiki.add_argument("--limit", type=int, default=1000,
+                      help="target number of players (with --min-sitelinks: an upper safety cap)")
+    wiki.add_argument("--min-sitelinks", type=int,
+                      help="import every footballer with at least this many Wikipedia sitelinks")
+    wiki.add_argument("--new-only", action="store_true",
+                      help="skip discovered players that are already staged or loaded")
     wiki.add_argument("--qids", help="comma-separated QIDs to import instead of discovery")
     wiki.add_argument("--refresh-days", type=float, default=7.0,
                       help="re-fetch staged records older than this (0 = always re-fetch)")
@@ -102,8 +109,11 @@ async def main(argv: list[str]) -> int:
     rep = sub.add_parser("report", help="print the data-quality report")
     rep.add_argument("--job", type=uuid.UUID)
     sub.add_parser("status", help="list recent ingestion jobs")
+    return parser
 
-    args = parser.parse_args(argv)
+
+async def main(argv: list[str]) -> int:
+    args = build_parser().parse_args(argv)
     settings = get_settings()
     configure_logging(settings.log_level, settings.json_logs)
     init_engine()
@@ -115,7 +125,8 @@ async def main(argv: list[str]) -> int:
                 report = await run_wikidata_api_import(
                     db, limit=args.limit, qids=[q.strip() for q in args.qids.split(",")] if args.qids else None,
                     refresh_days=args.refresh_days, with_wikipedia=args.with_wikipedia,
-                    incremental=args.incremental, resume_job=args.resume, report_dir=report_dir)
+                    incremental=args.incremental, resume_job=args.resume, report_dir=report_dir,
+                    min_sitelinks=args.min_sitelinks, new_only=args.new_only)
             print(render_markdown(report))
         elif args.command == "dump":
             async def stage_dump(store: StagingStore, job: JobTracker) -> list[str]:
@@ -138,7 +149,8 @@ async def main(argv: list[str]) -> int:
             async with get_sessionmaker()() as db:
                 stats = await rebuild_features(db)
             await bump_features_version()
-            print(f"players={stats.players} eligible={stats.eligible} tiers={stats.tiers}")
+            print(f"players={stats.players} guessable={stats.eligible} daily_answers={stats.answerable} "
+                  f"tiers={stats.tiers} bands={'rank' if stats.rank_bands else 'percentile'}")
         elif args.command == "report":
             async with get_sessionmaker()() as db:
                 report = await build_report(db, args.job)

@@ -1,9 +1,19 @@
 """Discovering which footballers to import.
 
 A handful of SPARQL queries (not thousands) return candidate QIDs ranked by the number of
-Wikipedia language editions (sitelinks), a robust recognisability signal. Several
-profiles are combined so the set is global: top men, top women, and per-continent picks
-so that Africa, Asia, the Americas and Oceania are not crowded out by European players.
+Wikipedia language editions (sitelinks), a robust recognisability signal.
+
+Two strategies:
+
+* **Threshold** (``threshold_profiles``, the default): every footballer with at least
+  ``min_sitelinks`` sitelinks, so nobody above the bar is crowded out by a fixed quota,
+  plus smaller extra profiles that reach a little lower for women and for players from
+  Africa, Asia, the Americas and Oceania.
+* **Quota** (``default_profiles``): a fixed number of players split between profiles.
+  Kept for small development imports (``--limit 300``).
+
+Every query requires a team membership (P54): people whose only link to football is an
+occupation statement (actors, writers, politicians who once played) are not candidates.
 """
 
 from __future__ import annotations
@@ -32,6 +42,7 @@ class DiscoveryProfile:
     min_sitelinks: int = 10
     female_only: bool = False
     continent_qid: str | None = None
+    require_team: bool = True
 
     def query(self) -> str:
         prefixes = (
@@ -40,6 +51,8 @@ class DiscoveryProfile:
             "PREFIX wikibase: <http://wikiba.se/ontology#>\n"
         )
         filters = [f"?item wdt:P106 wd:{FOOTBALLER} .", "?item wikibase:sitelinks ?links ."]
+        if self.require_team:
+            filters.append("FILTER EXISTS { ?item wdt:P54 ?team . }")
         if self.female_only:
             filters.append(f"?item wdt:P21 wd:{FEMALE} .")
         if self.continent_qid:
@@ -53,8 +66,25 @@ class DiscoveryProfile:
         )
 
 
+def threshold_profiles(min_sitelinks: int, cap: int) -> list[DiscoveryProfile]:
+    """Everyone at or above ``min_sitelinks`` (up to ``cap``), plus regional and women extras.
+
+    The extras reach a little below the global bar so that well-known players from
+    under-represented regions are included; they are bounded so they never dominate.
+    """
+    floor = max(min_sitelinks, 1)
+    profiles = [
+        DiscoveryProfile("global", cap, min_sitelinks=floor),
+        DiscoveryProfile("women", max(int(cap * 0.04), 1), min_sitelinks=max(floor // 2, 8), female_only=True),
+    ]
+    for name in ("africa", "asia", "south_america", "north_america", "oceania"):
+        profiles.append(DiscoveryProfile(name, max(int(cap * 0.02), 1), min_sitelinks=max(floor * 2 // 3, 10),
+                                         continent_qid=CONTINENTS[name]))
+    return profiles
+
+
 def default_profiles(total: int) -> list[DiscoveryProfile]:
-    """Split a target size into a balanced set of discovery profiles."""
+    """Split a target size into a balanced set of discovery profiles (quota strategy)."""
     women = max(int(total * 0.12), 1)
     per_continent = max(int(total * 0.05), 1)
     global_men = max(total - women - per_continent * 5, 1)
@@ -72,11 +102,13 @@ def _parse(rows: list[dict]) -> list[tuple[str, int]]:
 
 
 async def discover(client: WikidataClient, profiles: list[DiscoveryProfile], target: int) -> list[tuple[str, int]]:
-    """Return ``target`` unique (qid, sitelinks) pairs.
+    """Return up to ``target`` unique (qid, sitelinks) pairs.
 
     Targeted profiles (women, each continent) are collected first so they are guaranteed a
     place; the global profile then fills the remaining slots in sitelink order. Profiles
-    overlap, so the global query over-fetches to make up for duplicates.
+    overlap, so the global query over-fetches to make up for duplicates. With threshold
+    profiles the global query usually returns fewer rows than ``target``: everyone above
+    the bar is then included.
     """
     found: dict[str, int] = {}
     global_profiles = [p for p in profiles if p.name == "global"]
@@ -84,7 +116,8 @@ async def discover(client: WikidataClient, profiles: list[DiscoveryProfile], tar
         for qid, links in _parse(await client.sparql(profile.query(), discovery=True)):
             found[qid] = max(found.get(qid, 0), links)
     for profile in global_profiles:
-        widened = DiscoveryProfile(profile.name, target + len(found), profile.min_sitelinks)
+        widened = DiscoveryProfile(profile.name, target + len(found), profile.min_sitelinks,
+                                   require_team=profile.require_team)
         for qid, links in _parse(await client.sparql(widened.query(), discovery=True)):
             if len(found) >= target:
                 break

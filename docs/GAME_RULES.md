@@ -9,9 +9,16 @@ There is one hidden footballer per difficulty per day. Days roll over at midnigh
 | | Easy | Normal | Hard |
 |---|---|---|---|
 | Maximum guesses | 25 | 20 | 15 |
-| Who can be the answer | Well-known (popularity percentile ≥ 85%), profile completeness ≥ 0.7, career ending 1995 or later | Popularity percentile 55–97%, completeness ≥ 0.6 | Popularity percentile 10–80%, completeness ≥ 0.55 |
+| Who can be the answer | The ~200 most famous (popularity rank ≤ 200), profile completeness ≥ 0.7, career ending 1995 or later | Popularity rank 1–800 (so legends who retired before 1995 can appear), completeness ≥ 0.6 | Popularity rank 200–3,000, completeness ≥ 0.55 |
 | Hints per guess | **Full**: rank, temperature, a status per attribute, and the shared values by name (clubs, leagues, nationalities, awards) | **Partial**: rank, temperature, a status per attribute (match, close, miss or unknown), and whether the answer's career was earlier or later | **Minimal**: similarity, rank and temperature only |
 | Score multiplier | ×1 | ×1.5 | ×2 |
+
+### Who can be guessed, and who can be the answer
+
+- **Guessable** (found by search, accepted as a guess, can be a multiplayer secret): a nationality, a birth year or career start, at least one senior football club, and at least one of: a known position, a national team, or a second club. This asks for evidence of a real football career, so an actor or writer whose only football fact is one amateur club is left out. A well-documented player whose position Wikidata does not record is still guessable; their position feedback is "unknown", never "no".
+- **Possible daily answer**: guessable, a known position, and either two clubs or a senior national team.
+- **Popularity rank** counts down from the possible answer with the most Wikipedia language editions (rank 1). Ranks keep Easy limited to household names however many players are imported.
+- With fewer than 1,000 possible answers (`daily.rank_bands_min_pool`, e.g. a fresh development database), the bands use popularity percentiles instead: Easy ≥ 85%, Normal 55–97%, Hard 10–80%.
 
 ### Choosing the answer
 

@@ -66,6 +66,9 @@ async def _candidates(db: AsyncSession, difficulty: str | None, exclude: set[uui
     if difficulty is not None:
         sql += " AND :difficulty = ANY(f.difficulty_tiers)"
         params["difficulty"] = difficulty
+    else:
+        # Relaxed selection (tiny database): still only players whose position is known.
+        sql += " AND cardinality(f.position_codes) > 0"
     rows = await db.execute(text(sql), params)
     return [r.player_id for r in rows if r.player_id not in exclude]
 

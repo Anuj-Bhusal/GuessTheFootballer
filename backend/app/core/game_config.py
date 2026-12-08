@@ -56,12 +56,17 @@ class SimilarityConfig(BaseModel):
 class DifficultyBand(BaseModel):
     """A player is eligible for a difficulty when ALL constraints hold.
 
-    Popularity percentiles are computed over the game-eligible pool, so the bands adapt
-    automatically as the database grows.
+    Popularity is measured over the pool of possible daily answers. A large pool uses the
+    popularity *rank* (1 = most Wikipedia editions), so Easy stays "the ~200 most famous
+    footballers" however many obscure players are imported. A small pool (fewer than
+    ``DailyConfig.rank_bands_min_pool`` players, e.g. a fresh development database) uses the
+    percentiles instead, because absolute ranks would leave some bands empty.
     """
 
     min_popularity_percentile: float = 0.0
     max_popularity_percentile: float = 1.0
+    min_popularity_rank: int | None = None  # None = no constraint
+    max_popularity_rank: int | None = None
     min_profile_completeness: float = 0.5
     min_career_end_year: int | None = None  # None = no constraint; active players count as current year
 
@@ -74,13 +79,17 @@ class DailyConfig(BaseModel):
     score_penalty_per_extra_guess: int = 40
     min_win_score: int = 100
     recent_answer_exclusion_days: int = 90
+    # Bands switch from percentiles to ranks once the daily-answer pool has this many players.
+    rank_bands_min_pool: int = 1000
     bands: dict[str, DifficultyBand] = Field(
         default_factory=lambda: {
-            "easy": DifficultyBand(min_popularity_percentile=0.85, min_profile_completeness=0.7,
-                                   min_career_end_year=1995),
+            "easy": DifficultyBand(min_popularity_percentile=0.85, max_popularity_rank=200,
+                                   min_profile_completeness=0.7, min_career_end_year=1995),
+            # Normal starts at rank 1 so that legends who retired before 1995 (not Easy) can be answers.
             "normal": DifficultyBand(min_popularity_percentile=0.55, max_popularity_percentile=0.97,
-                                     min_profile_completeness=0.6),
+                                     max_popularity_rank=800, min_profile_completeness=0.6),
             "hard": DifficultyBand(min_popularity_percentile=0.10, max_popularity_percentile=0.80,
+                                   min_popularity_rank=200, max_popularity_rank=3000,
                                    min_profile_completeness=0.55),
         }
     )

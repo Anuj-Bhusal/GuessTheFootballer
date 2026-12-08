@@ -1,67 +1,68 @@
 # Football data quality report
 
-Generated: 2026-12-08T09:08:11.105516+00:00 · job `51433ab1-72ac-481f-9a55-4a48614ec761`
+Generated: 2026-12-08T21:43:42.901342+00:00 · job `d9bc83cd-38da-4736-be06-7b9f584cc905`
 
 ## Coverage
 
 | Metric | Count | Share |
 |---|---:|---:|
-| Players (excluding merged duplicates) | 1150 | 100% |
-| Game-eligible players | 1110 | 96.5% |
-| Women players | 138 | 12.0% |
-| With date/year of birth | 1145 | 99.6% |
-| With nationality | 1150 | 100.0% |
-| With position | 1121 | 97.5% |
-| With club history | 1132 | 98.4% |
-| With national-team history | 1107 | 96.3% |
-| With individual awards | 199 | 17.3% |
-| With birth country | 1150 | 100.0% |
-| With height | 1099 | 95.6% |
-| Playing status known | 548 | 47.7% |
-| With Wikipedia biography | 1150 | 100.0% |
+| Players (excluding merged duplicates) | 6392 | 100% |
+| Game-eligible players | 6210 | 97.2% |
+| Women players | 407 | 6.4% |
+| With date/year of birth | 6345 | 99.3% |
+| With nationality | 6392 | 100.0% |
+| With position | 6319 | 98.9% |
+| With club history | 6243 | 97.7% |
+| With national-team history | 5944 | 93.0% |
+| With individual awards | 367 | 5.7% |
+| With birth country | 6389 | 100.0% |
+| With height | 6053 | 94.7% |
+| Playing status known | 2923 | 45.7% |
+| With Wikipedia biography | 6376 | 99.7% |
 | Merged duplicates | 0 | |
-| Average profile completeness | 0.903 | |
+| Average profile completeness | 0.891 | |
 
-Playing status: 297 active, 251 retired, 602 unknown (unknown is never guessed from age).
+Playing status: 1535 active, 1388 retired, 3469 unknown (unknown is never guessed from age).
 
 ## Reference entities
 
 | Entity | Count |
 |---|---:|
-| countries | 216 |
-| clubs | 1536 |
-| leagues | 398 |
-| national teams | 370 |
-| trophies | 152 |
-| club spells | 7243 |
-| aliases | 4267 |
+| countries | 317 |
+| clubs | 4562 |
+| leagues | 714 |
+| national teams | 644 |
+| trophies | 187 |
+| club spells | 41979 |
+| aliases | 20538 |
 | pending merge candidates | 0 |
 
 ## Eligible players by nationality continent
 
 | Continent | Players |
 |---|---:|
-| Europe | 626 |
-| Asia | 224 |
-| South America | 146 |
-| Oceania | 56 |
-| North America | 46 |
-| Africa | 41 |
+| Europe | 3705 |
+| Asia | 934 |
+| South America | 855 |
+| Africa | 477 |
+| North America | 245 |
+| Oceania | 195 |
 
 ## Daily difficulty pools
 
 | Tier | Players |
 |---|---:|
-| easy | 141 |
-| hard | 792 |
-| normal | 454 |
+| easy | 186 |
+| hard | 2888 |
+| normal | 850 |
 
 ## Issues recorded by this job
 
 | Stage | Severity | Code | Count |
 |---|---|---|---:|
-| transform | warning | spell_before_age_8 | 28 |
-| transform | warning | career_start_too_early | 18 |
-| transform | warning | unmapped_position | 5 |
-| transform | warning | missing_team_entity | 3 |
-| transform | warning | spell_end_before_start | 1 |
+| transform | warning | career_start_too_early | 58 |
+| transform | warning | spell_before_age_8 | 50 |
+| transform | warning | non_football_team | 41 |
+| transform | warning | unmapped_position | 11 |
+| transform | warning | missing_team_entity | 8 |
+| transform | warning | spell_end_before_start | 7 |
